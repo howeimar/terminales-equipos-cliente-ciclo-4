@@ -1,0 +1,115 @@
+# Servidor de pruebas del Registro de Visitas.
+# Se corre con: ansible-playbook provisionar.yml
+# Requiere REGISTRO_CLAVE en el entorno (secreto de Codespaces o read -s). Ver README.
+# Probado en GitHub Codespaces (Ubuntu 24) con ansible-core 2.21.6
+- name: Servidor de pruebas - Registro de Visitas
+  hosts: localhost
+  connection: local
+  become: true
+
+  vars:
+    registro_clave: "{{ lookup('ansible.builtin.env', 'REGISTRO_CLAVE') }}"
+
+  tasks:
+    - name: El servidor es el sistema operativo en el que se probó este playbook
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] == 'Ubuntu'
+          - ansible_facts['distribution_major_version'] == '24'
+        fail_msg: >
+          Este playbook se probó en Ubuntu 24.
+          Este servidor es {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }}.
+
+    - name: La clave del servidor de pruebas está en el entorno
+      ansible.builtin.assert:
+        that:
+          - registro_clave | length > 0
+        fail_msg: >
+          Falta REGISTRO_CLAVE. Defínela como secreto de Codespaces
+          (Settings > Codespaces > Codespaces secrets) y abre un Codespace nuevo,
+          o en esta terminal: read -s REGISTRO_CLAVE && export REGISTRO_CLAVE
+        quiet: true
+
+    - name: Los programas del sistema están instalados
+      ansible.builtin.apt:
+        name:
+          - sqlite3
+          - python3-venv
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Existe el usuario de sistema registro
+      ansible.builtin.user:
+        name: registro
+        system: true
+        create_home: false
+
+    - name: Existe la carpeta de la aplicación
+      ansible.builtin.file:
+        path: /opt/registro
+        state: directory
+        owner: registro
+        group: registro
+
+    - name: Los archivos de la aplicación están en el servidor
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "/opt/registro/{{ item }}"
+        owner: registro
+        group: registro
+      loop:
+        - app.py
+        - crear_db.py
+        - requirements.txt
+
+    - name: El ambiente virtual tiene las dependencias de la aplicación
+      ansible.builtin.pip:
+        requirements: /opt/registro/requirements.txt
+        virtualenv: /opt/registro/venv
+        virtualenv_command: python3 -m venv
+
+    - name: La configuración del ambiente de pruebas
+      ansible.builtin.copy:
+        dest: /opt/registro/registro.env
+        content: |
+          TZ=America/Bogota
+          REGISTRO_DB=/opt/registro/registro.db
+          REGISTRO_CLAVE={{ registro_clave }}
+        owner: registro
+        group: registro
+        mode: "0600"
+      no_log: true
+
+    - name: Existe la base de datos de la aplicación
+      ansible.builtin.command: python3 /opt/registro/crear_db.py
+      args:
+        creates: /opt/registro/registro.db
+      environment:
+        REGISTRO_DB: /opt/registro/registro.db
+
+    - name: Cuántas visitas de verificación tiene la base
+      ansible.builtin.command: >
+        sqlite3 /opt/registro/registro.db
+        "SELECT COUNT(*) FROM visitas WHERE nombre = 'Prueba de aprovisionamiento';"
+      register: conteo
+      changed_when: false
+
+    - name: La base tiene la visita de verificación
+      ansible.builtin.command: >
+        sqlite3 /opt/registro/registro.db
+        "INSERT INTO visitas (nombre, momento) VALUES ('Prueba de aprovisionamiento', '2026-11-03 18:30');"
+      when: conteo.stdout == "0"
+
+    - name: Todo lo de /opt/registro es del usuario registro
+      ansible.builtin.file:
+        path: /opt/registro
+        owner: registro
+        group: registro
+        recurse: true
+
+    - name: El aviso aparece al abrir la terminal
+      become: false
+      ansible.builtin.lineinfile:
+        path: "{{ lookup('env', 'HOME') }}/.bashrc"
+        line: 'echo "*** SERVIDOR DE PRUEBAS - Registro de Visitas ***"'
