@@ -67,7 +67,7 @@
       ansible.builtin.pip:
         requirements: /opt/registro/requirements.txt
         virtualenv: /opt/registro/venv
-        virtualenv_command: python3 -m venv
+        virtualenv_command: /usr/bin/python3 -m venv
 
     - name: La configuración del ambiente de pruebas
       ansible.builtin.copy:
@@ -82,7 +82,7 @@
       no_log: true
 
     - name: Existe la base de datos de la aplicación
-      ansible.builtin.command: python3 /opt/registro/crear_db.py
+      ansible.builtin.command: /usr/bin/python3 /opt/registro/crear_db.py
       args:
         creates: /opt/registro/registro.db
       environment:
