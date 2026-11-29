@@ -8,6 +8,7 @@
   become: true
 
   vars:
+    ansible_python_interpreter: /usr/bin/python3
     registro_clave: "{{ lookup('ansible.builtin.env', 'REGISTRO_CLAVE') }}"
 
   tasks:
@@ -35,6 +36,7 @@
         name:
           - sqlite3
           - python3-venv
+          - python3-packaging
         state: present
         update_cache: true
         cache_valid_time: 3600
